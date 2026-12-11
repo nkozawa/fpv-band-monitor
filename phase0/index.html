@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 0 — Archer T3U Plus 5.8GHz WebUSB Benchmark</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e0e12; --panel: #16161d; --line: #282836; --fg: #e8e8f0;
+    --muted: #8a8a9a; --accent: #4aa8ff; --ok: #45d97a; --warn: #ffd23f; --bad: #ff5f56;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--fg); margin: 0 auto; max-width: 1180px; padding: 14px;
+  }
+  h1 { font-size: 17px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: #255a39; }
+  .badge.bad { background: var(--bad); color: #fff; border-color: var(--bad); font-weight: 700; }
+  p.lede { color: var(--muted); margin: 0 0 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  button, select, input {
+    font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line);
+    background: #1e1e28; color: var(--fg);
+  }
+  button:not(:disabled) { cursor: pointer; }
+  button:not(:disabled):hover { border-color: #4c4c66; }
+  button:disabled { opacity: 0.4; }
+  button.primary { background: #1967d2; border-color: #2c7be5; color: #fff; font-weight: 600; }
+  button.active { background: #d8d8e4; color: #101018; font-weight: 700; }
+  label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+  input[type=number] { width: 64px; }
+  canvas#spec { width: 100%; height: 340px; display: block; background: #09090d; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .card dt { font-size: 11px; color: var(--muted); }
+  .card dd { margin: 2px 0 0; font: 700 15px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  #log {
+    font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #0a0a0f; border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; height: 190px; overflow: auto; white-space: pre-wrap; color: #a5a5b8;
+  }
+  .err { color: var(--bad); }
+  .hi { color: var(--ok); }
+</style>
+</head>
+<body>
+<h1>
+  Phase 0: Archer T3U Plus 5.8GHz WebUSB 掃引ベンチマーク
+  <span id="usb-badge" class="badge">disconnected</span>
+  <span id="sat-badge" class="badge bad" style="display:none">SAT 0%</span>
+</h1>
+<p class="lede">
+  TP-LINK Archer T3U Plus (RTL8822BU, 2357:0138) を Chrome / Edge の WebUSB で直接開き、5.8GHz FPV 帯の掃引速度・ホップデッドタイム・スペクトラム品質を実測します。
+</p>
+
+<div class="bar">
+  <button id="btn-connect" class="primary">1. Connect USB…</button>
+  <button id="btn-open" disabled>2. Open Adapter</button>
+  <button id="btn-close" disabled>Close</button>
+  <span style="color:var(--line)">|</span>
+  <button id="btn-4ch-bw40" disabled>4CH BW40 (40MS/s)</button>
+  <button id="btn-4ch-bw80" disabled>4CH BW80 Gapped (80MS/s)</button>
+  <button id="btn-full-bw40" disabled>Full 5.8G BW40</button>
+  <button id="btn-single-f3" disabled>Single F3 (5780MHz)</button>
+</div>
+
+<div class="bar">
+  <label>Gain (dB, -1=AGC) <input id="gain" type="number" value="25" min="-1" max="49" step="1"></label>
+  <button id="btn-gain" disabled>Apply Gain</button>
+  <label>Dwell (ms) <input id="dwell" type="number" value="10" min="1" max="200" step="1"></label>
+  <label>Path
+    <select id="path">
+      <option value="0" selected>Path A</option>
+      <option value="1">Path B</option>
+      <option value="2">A + B</option>
+    </select>
+  </label>
+  <label><input id="show-hops" type="checkbox" checked> Hop LOs</label>
+  <button id="btn-copy" style="margin-left:auto">Copy Benchmark JSON</button>
+</div>
+
+<canvas id="spec"></canvas>
+
+<dl class="grid" id="metrics">
+  <div class="card"><dt>Open time</dt><dd id="m-open">—</dd></div>
+  <div class="card"><dt>USB Link</dt><dd id="m-usb">—</dd></div>
+  <div class="card"><dt>Sweep rate</dt><dd id="m-rate">—</dd></div>
+  <div class="card"><dt>Sweep time</dt><dd id="m-swms">—</dd></div>
+  <div class="card"><dt>Hop dead (med / max)</dt><dd id="m-dead">—</dd></div>
+  <div class="card"><dt>Hops / Banks</dt><dd id="m-hops">—</dd></div>
+  <div class="card"><dt>Stream MS/s</dt><dd id="m-msps">—</dd></div>
+  <div class="card"><dt>Restarts / Drops</dt><dd id="m-err">—</dd></div>
+</dl>
+
+<div id="log"></div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const FILTERS = [
+  [0x2357, 0x0138], // TP-Link Archer T3U Plus
+  [0x2357, 0x012d], // TP-Link Archer T3U
+  [0x2357, 0x0115], // TP-Link Archer T4U v3
+  [0x0bda, 0xb812], // Realtek RTL8812BU
+  [0x0bda, 0xc812], // Realtek RTL8812CU
+  [0x0bda, 0xa81a], // Realtek RTL8812EU
+].map(([vendorId, productId]) => ({ vendorId, productId }));
+
+const CH_4CH = [
+  { name: 'E2', f: 5685, col: '#ff5f56' },
+  { name: 'E1', f: 5705, col: '#45d97a' },
+  { name: 'F3', f: 5780, col: '#4aa8ff' },
+  { name: 'F5', f: 5820, col: '#ffbd2e' },
+];
+
+const state = {
+  ready: false,
+  opened: false,
+  openInfo: null,
+  plan: null,
+  lastSweep: null,
+  lastStatus: null,
+  sweepHistory: [],
+};
+window.phase0 = state;
+
+const log = (text, cls = '') => {
+  const el = document.createElement('div');
+  const ts = new Date().toTimeString().slice(0, 8);
+  el.textContent = `[${ts}] ${text}`;
+  if (cls) el.className = cls;
+  $('log').prepend(el);
+};
+
+if (!navigator.usb) log('WebUSB 非対応ブラウザです。Chrome または Edge を使用してください。', 'err');
+if (!crossOriginIsolated) log('Cross-Origin Isolated (COOP/COEP) になっていません。serve.mjs 経由で開いてください。', 'err');
+
+const worker = new Worker('./worker.js', { type: 'module' });
+const cmd = (text) => {
+  log(`> ${text}`);
+  worker.postMessage({ t: 'cmd', text });
+};
+
+const grantedDevice = async () => {
+  if (!navigator.usb) return null;
+  const devs = await navigator.usb.getDevices();
+  return devs.find((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId)) ?? null;
+};
+
+const refreshButtons = async () => {
+  const dev = await grantedDevice();
+  $('btn-open').disabled = !(state.ready && dev && !state.opened);
+  $('btn-close').disabled = !state.opened;
+  for (const id of ['btn-4ch-bw40', 'btn-4ch-bw80', 'btn-full-bw40', 'btn-single-f3', 'btn-gain']) {
+    $(id).disabled = !state.opened;
+  }
+  if (!state.opened) {
+    $('usb-badge').textContent = dev
+      ? `granted ${dev.vendorId.toString(16).padStart(4, '0')}:${dev.productId.toString(16).padStart(4, '0')}`
+      : 'disconnected';
+    $('usb-badge').className = 'badge';
+  }
+};
+
+worker.onmessage = ({ data: m }) => {
+  if (m.t === 'ready') {
+    state.ready = true;
+    log('WASM module ready', 'hi');
+    refreshButtons();
+  } else if (m.t === 'fatal') {
+    log(`FATAL: ${m.msg}`, 'err');
+  } else if (m.t === 'log') {
+    if (!/^devourer|^\[/.test(m.text)) log(m.text);
+  } else if (m.t === 'ev') {
+    onEvent(JSON.parse(m.json));
+  }
+};
+
+function onEvent(e) {
+  if (e.ev === 'open') {
+    state.opened = true;
+    state.openInfo = e;
+    state.sweepHistory = [];
+    $('m-open').textContent = `${e.open_ms.toFixed(0)} ms`;
+    $('m-usb').textContent = e.superspeed ? 'USB 3 (SS)' : 'USB 2 (HS)';
+    $('usb-badge').textContent = `${e.chip} · ${e.superspeed ? 'USB 3' : 'USB 2'}`;
+    $('usb-badge').className = 'badge ok';
+    log(`OPEN OK: ${e.chip} MAC=${e.mac} ${e.superspeed ? 'USB3' : 'USB2'} min_rate_sel=${e.min_rate_sel} gain_max=${e.gain_max}dB open=${e.open_ms.toFixed(0)}ms`, 'hi');
+    refreshButtons();
+  } else if (e.ev === 'closed') {
+    state.opened = false;
+    state.plan = null;
+    $('sat-badge').style.display = 'none';
+    log('Adapter closed');
+    refreshButtons();
+  } else if (e.ev === 'plan') {
+    state.plan = e;
+    state.sweepHistory = [];
+    log(`PLAN: ${e.mode} ${e.mode === 'sweep' ? `${e.start_mhz}-${e.stop_mhz} MHz step=${e.step_mhz}MHz hops=${e.los.length} rate_sel=${e.rate_sel} dwell=${e.dwell_ms}ms` : `${e.freq_mhz} MHz rate_sel=${e.rate_sel}`}`);
+  } else if (e.ev === 'sweep') {
+    state.lastSweep = e;
+    state.sweepHistory.push({
+      pass: e.pass, sweep_ms: e.sweep_ms, sweeps_per_s: e.sweeps_per_s,
+      hop_dead_med_ms: e.hop_dead_med_ms, hop_dead_max_ms: e.hop_dead_max_ms,
+      hops: e.hops, banks: e.banks, clip_permille: e.clip_permille,
+    });
+    if (state.sweepHistory.length > 60) state.sweepHistory.shift();
+    $('m-rate').textContent = `${e.sweeps_per_s.toFixed(2)} /s`;
+    $('m-swms').textContent = `${e.sweep_ms.toFixed(0)} ms`;
+    $('m-dead').textContent = `${e.hop_dead_med_ms.toFixed(1)} / ${e.hop_dead_max_ms.toFixed(1)} ms`;
+    $('m-hops').textContent = `${e.hops}/${e.hops_total} · ${e.banks} bk`;
+    updateSat(e.clip_permille);
+    drawSpectrum(e.start_mhz, e.bin_hz, e.db, state.plan?.los ?? []);
+  } else if (e.ev === 'single') {
+    updateSat(e.clip_permille);
+    drawSpectrum(e.start_mhz, e.bin_hz, e.db, [e.centre_mhz]);
+  } else if (e.ev === 'status') {
+    state.lastStatus = e;
+    $('m-msps').textContent = `${e.msps.toFixed(1)} MS/s${e.gapped ? ' (gap)' : ''}`;
+    $('m-err').textContent = `${e.restarts} / ${e.drops}`;
+    if (e.error) log(`STATUS ERR: ${e.error}`, 'err');
+  } else if (e.ev === 'error') {
+    log(`ERROR: ${e.msg}`, 'err');
+  }
+}
+
+function updateSat(permille) {
+  const b = $('sat-badge');
+  if (permille >= 1) {
+    b.style.display = 'inline-block';
+    b.textContent = `SAT ${(permille / 10).toFixed(1)}%`;
+  } else {
+    b.style.display = 'none';
+  }
+}
+
+function drawSpectrum(startMhz, binHz, db, los) {
+  const c = $('spec');
+  const dpr = devicePixelRatio || 1;
+  const w = (c.width = Math.max(1, Math.floor(c.clientWidth * dpr)));
+  const h = (c.height = Math.max(1, Math.floor(c.clientHeight * dpr)));
+  const g = c.getContext('2d');
+  const padL = 46 * dpr, padR = 14 * dpr, padT = 18 * dpr, padB = 26 * dpr;
+  const pw = w - padL - padR, ph = h - padT - padB;
+
+  g.fillStyle = '#09090d';
+  g.fillRect(0, 0, w, h);
+
+  const n = db.length;
+  if (n < 2) return;
+  const binMhz = binHz / 1e6;
+  const stopMhz = startMhz + n * binMhz;
+
+  // Auto Y range around median noise floor
+  const finite = db.filter((v) => v !== null && Number.isFinite(v));
+  const sorted = finite.slice().sort((a, b) => a - b);
+  const floor = sorted.length ? sorted[Math.floor(sorted.length * 0.4)] : -80;
+  const yMin = Math.floor((floor - 10) / 10) * 10;
+  const yMax = yMin + 70;
+
+  const fx = (mhz) => padL + ((mhz - startMhz) / (stopMhz - startMhz)) * pw;
+  const fy = (v) => padT + ph - ((Math.min(Math.max(v, yMin), yMax) - yMin) / (yMax - yMin)) * ph;
+
+  // 4CH band shades (9 MHz / 17 MHz)
+  for (const ch of CH_4CH) {
+    if (ch.f < startMhz - 10 || ch.f > stopMhz + 10) continue;
+    const x17a = fx(ch.f - 8.5), x17b = fx(ch.f + 8.5);
+    const x9a = fx(ch.f - 4.5), x9b = fx(ch.f + 4.5);
+    g.fillStyle = ch.col + '18';
+    g.fillRect(x17a, padT, x17b - x17a, ph);
+    g.fillStyle = ch.col + '26';
+    g.fillRect(x9a, padT, x9b - x9a, ph);
+    g.strokeStyle = ch.col + '99';
+    g.lineWidth = 1 * dpr;
+    g.beginPath(); g.moveTo(fx(ch.f), padT); g.lineTo(fx(ch.f), padT + ph); g.stroke();
+    g.fillStyle = ch.col;
+    g.font = `bold ${11 * dpr}px ui-monospace, monospace`;
+    g.textAlign = 'center';
+    g.fillText(`${ch.name} ${ch.f}`, fx(ch.f), padT - 4 * dpr);
+  }
+
+  // Hop LO lines
+  if ($('show-hops').checked && los.length) {
+    g.save();
+    g.strokeStyle = '#555570';
+    g.setLineDash([3 * dpr, 4 * dpr]);
+    g.lineWidth = 1 * dpr;
+    for (const lo of los) {
+      if (lo < startMhz || lo > stopMhz) continue;
+      const x = fx(lo);
+      g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke();
+    }
+    g.restore();
+  }
+
+  // Grid Y & X
+  g.strokeStyle = '#222230';
+  g.fillStyle = '#8a8a9a';
+  g.lineWidth = 1 * dpr;
+  g.font = `${10 * dpr}px ui-monospace, monospace`;
+  g.textAlign = 'right';
+  for (let v = yMin; v <= yMax; v += 10) {
+    const y = fy(v);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke();
+    g.fillText(`${v}`, padL - 5 * dpr, y + 3 * dpr);
+  }
+  g.textAlign = 'center';
+  const stepX = (stopMhz - startMhz) > 200 ? 50 : 20;
+  const x0 = Math.ceil(startMhz / stepX) * stepX;
+  for (let f = x0; f <= stopMhz; f += stepX) {
+    const x = fx(f);
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke();
+    g.fillText(`${f}`, x, padT + ph + 15 * dpr);
+  }
+
+  // Spectrum trace
+  g.strokeStyle = '#f2f2f8';
+  g.lineWidth = 1.4 * dpr;
+  g.beginPath();
+  let penDown = false;
+  for (let i = 0; i < n; i++) {
+    const v = db[i];
+    if (v === null || !Number.isFinite(v)) { penDown = false; continue; }
+    const x = fx(startMhz + (i + 0.5) * binMhz);
+    const y = fy(v);
+    if (!penDown) { g.moveTo(x, y); penDown = true; }
+    else g.lineTo(x, y);
+  }
+  g.stroke();
+}
+
+const setActive = (btnId) => {
+  for (const id of ['btn-4ch-bw40', 'btn-4ch-bw80', 'btn-full-bw40', 'btn-single-f3']) {
+    $(id).classList.toggle('active', id === btnId);
+  }
+};
+
+$('btn-connect').onclick = async () => {
+  try {
+    const d = await navigator.usb.requestDevice({ filters: FILTERS });
+    log(`USB device granted: ${d.productName ?? 'USB'} (${d.vendorId.toString(16)}:${d.productId.toString(16)})`, 'hi');
+  } catch (e) {
+    log(`USB request cancelled/failed: ${e}`, 'err');
+  }
+  refreshButtons();
+};
+
+$('btn-open').onclick = () => cmd(`open 1 5780000000 ${Number($('gain').value)}`);
+$('btn-close').onclick = () => { setActive(''); cmd('close'); };
+$('btn-gain').onclick = () => cmd(`gain ${Number($('gain').value)}`);
+
+$('btn-4ch-bw40').onclick = () => {
+  setActive('btn-4ch-bw40');
+  cmd(`sweep 5670 5835 15 1 ${Number($('dwell').value)} ${Number($('gain').value)} ${$('path').value}`);
+};
+$('btn-4ch-bw80').onclick = () => {
+  setActive('btn-4ch-bw80');
+  cmd(`sweep 5670 5835 30 0 ${Number($('dwell').value)} ${Number($('gain').value)} ${$('path').value}`);
+};
+$('btn-full-bw40').onclick = () => {
+  setActive('btn-full-bw40');
+  cmd(`sweep 5630 5960 15 1 ${Number($('dwell').value)} ${Number($('gain').value)} ${$('path').value}`);
+};
+$('btn-single-f3').onclick = () => {
+  setActive('btn-single-f3');
+  cmd(`single 5780 1 ${Number($('gain').value)} ${$('path').value}`);
+};
+
+$('btn-copy').onclick = async () => {
+  const summary = {
+    ua: navigator.userAgent,
+    open: state.openInfo,
+    plan: state.plan,
+    lastStatus: state.lastStatus,
+    sweepsSampled: state.sweepHistory.length,
+    recentSweeps: state.sweepHistory.slice(-10),
+  };
+  await navigator.clipboard.writeText(JSON.stringify(summary, null, 2));
+  log('Benchmark JSON copied to clipboard', 'hi');
+};
+
+navigator.usb?.addEventListener('connect', refreshButtons);
+navigator.usb?.addEventListener('disconnect', refreshButtons);
+refreshButtons();
+</script>
+</body>
+</html>

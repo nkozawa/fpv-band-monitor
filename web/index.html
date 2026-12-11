@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0e0e12" />
+  <title>FPV Band Monitor — Archer T3U Plus (WebUSB)</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <script src="./sw-register.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="toolbar" id="toolbar">
+      <div class="tb-group">
+        <button id="btn-usb" class="btn primary" title="Select TP-LINK Archer T3U Plus (RTL8822BU) via WebUSB">USB Connect…</button>
+        <button id="btn-toggle" class="btn" disabled>Open</button>
+        <button id="btn-sim" class="btn" title="Run with built-in FM-ATV simulator (no hardware required)">Sim</button>
+        <span id="conn-badge" class="badge">disconnected</span>
+        <span id="sat-badge" class="badge sat" hidden title="ADC clipping detected: lower the gain">SAT 0%</span>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group" id="group-bar">
+        <span class="tb-label">Group</span>
+        <div class="seg" id="group-buttons"></div>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group" id="span-bar">
+        <span class="tb-label">Span</span>
+        <div class="seg" id="span-buttons"></div>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group">
+        <span class="tb-label">Mode</span>
+        <div class="seg" id="mode-buttons">
+          <button class="btn seg-btn active" data-mode="bw40" title="40 MS/s BW40 (flat +-17 MHz, cleanest)">BW40</button>
+          <button class="btn seg-btn" data-mode="bw80" title="80 MS/s BW80 Gapped (faster, works on USB 2/3)">BW80</button>
+        </div>
+        <span class="tb-label">Ant</span>
+        <select id="sel-path" class="ctrl" title="Dual-antenna path selection (RTL8822BU carries both paths)">
+          <option value="0" selected>A</option>
+          <option value="1">B</option>
+          <option value="2">A+B</option>
+        </select>
+        <span class="tb-label">Gain</span>
+        <input id="inp-gain" class="ctrl num" type="number" min="-1" max="49" step="1" value="10" title="Fixed gain in dB (0-49), or -1 for chip AGC" />
+        <span class="tb-unit">dB</span>
+        <button id="btn-gain" class="btn" disabled>Apply</button>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group">
+        <button id="btn-pause" class="btn">Pause</button>
+        <label class="chk"><input id="chk-hold" type="checkbox" /> Peak hold</label>
+        <button id="btn-clear" class="btn">Clear</button>
+        <label class="chk"><input id="chk-hops" type="checkbox" checked /> Hops</label>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group">
+        <span class="tb-label">SNR &ge;</span>
+        <input id="inp-snr" class="ctrl num" type="number" min="1" max="60" step="1" value="18" />
+        <span class="tb-unit">dB</span>
+        <span class="tb-label">Avg</span>
+        <input id="inp-avg" class="ctrl num" type="number" min="0" max="10" step="0.5" value="3.0" />
+        <span class="tb-unit">s</span>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group">
+        <label class="chk"><input id="chk-y-auto" type="checkbox" checked /> Y Auto</label>
+        <input id="inp-y-min" class="ctrl num" type="number" min="-140" max="20" step="5" value="-95" disabled />
+        <span class="tb-unit">:</span>
+        <input id="inp-y-max" class="ctrl num" type="number" min="-140" max="20" step="5" value="-25" disabled />
+        <label class="chk"><input id="chk-wf-auto" type="checkbox" checked /> WF Auto</label>
+        <input id="inp-wf-min" class="ctrl num" type="number" min="-140" max="20" step="5" value="-95" disabled />
+        <span class="tb-unit">:</span>
+        <input id="inp-wf-max" class="ctrl num" type="number" min="-140" max="20" step="5" value="-35" disabled />
+      </div>
+
+      <div class="tb-group tb-right">
+        <button id="btn-csv" class="btn" title="Record measured centres to CSV">CSV Rec</button>
+        <button id="btn-guide" class="btn" title="Driver setup guide for macOS / Windows / Linux">Setup Guide</button>
+      </div>
+    </header>
+
+    <div class="status-strip">
+      <span id="hint-text">marks: 9 MHz = inner shade &nbsp; 17 MHz = outer shade &nbsp; white dashed = measured centre &nbsp; dotted = hop LOs</span>
+      <span id="status-text" class="mono">ready — connect Archer T3U Plus or click Sim</span>
+    </div>
+
+    <main class="plots">
+      <canvas id="spec-canvas"></canvas>
+      <canvas id="wf-canvas"></canvas>
+    </main>
+
+    <section class="cards" id="cards"></section>
+  </div>
+
+  <dialog id="guide-modal" class="modal">
+    <div class="modal-head">
+      <h2>USB Adapter Setup Guide (TP-LINK Archer T3U Plus / RTL8822BU)</h2>
+      <button id="btn-guide-close" class="btn">Close</button>
+    </div>
+    <div class="modal-body">
+      <p><strong>Browser requirement:</strong> Chrome or Edge (Safari and Firefox do not support WebUSB). Once loaded, this app caches itself for offline field use.</p>
+      <p><strong>Tested / Recommended (RTL8812BU / RTL8822B):</strong> TP-Link Archer T3U Plus V1 (<code>2357:0138</code>), Archer T3U (<code>2357:012d</code>), Archer T4U v3 (<code>2357:0115</code>), Realtek RTL8812BU (<code>0bda:b812</code>).</p>
+      <p class="dim"><strong>Experimental (WebUSB untested, BW40 only / USB 2):</strong> RTL8812CU (<code>0bda:c812</code>), RTL8812EU (<code>0bda:a81a</code>). <strong>Not supported:</strong> RTL8812AU (<code>0bda:8812</code>), RTL8821AU, MT7612U.</p>
+
+      <h3>macOS</h3>
+      <p>No driver installation or setup required. Plug the adapter into a USB 3 (or USB 2) port, close any other tab using it, click <strong>USB Connect…</strong>, and select <code>802.11ac NIC</code>.</p>
+
+      <h3>Windows (10 / 11)</h3>
+      <p>Windows binds its Wi-Fi driver by default. Swap it once to <strong>WinUSB</strong> using <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Zadig</a>:</p>
+      <ol>
+        <li>Plug in the adapter and launch Zadig.</li>
+        <li>Enable <strong>Options &rarr; List All Devices</strong>.</li>
+        <li>Select <code>802.11ac NIC</code> and verify USB ID <code>2357 0138</code> (T3U Plus).</li>
+        <li>Choose <strong>WinUSB</strong> and click <strong>Replace Driver</strong>.</li>
+      </ol>
+      <p class="dim">To restore normal Wi-Fi operation later, uninstall the device from Device Manager and replug it.</p>
+
+      <h3>Linux</h3>
+      <p>Unload/blacklist the kernel Wi-Fi driver and grant USB user permission:</p>
+      <pre>sudo modprobe -r rtw88_8822bu
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="2357", ATTR{idProduct}=="0138|012d|0115", MODE="0666"' | sudo tee /etc/udev/rules.d/70-wsdr.rules
+sudo udevadm control --reload-rules</pre>
+
+      <h3>Gain tip for nearby VTX</h3>
+      <p>Default gain is <strong>10 dB</strong>. If strong nearby VTXs cause wide skirts, IMD3 ghosts, or the red <strong>SAT</strong> indicator appears, lower the gain to <code>0–10 dB</code>.</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
