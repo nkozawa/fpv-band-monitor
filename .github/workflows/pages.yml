@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Build WASM (emsdk 4.0.12 + binutils-mipsel-linux-gnu) and deploy PWA to GitHub Pages.
+name: Deploy WebUSB Band Monitor to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wasm/**'
+      - 'web/**'
+      - 'third_party/**'
+      - 'scripts/build-wasm.sh'
+      - 'docker/Dockerfile.wasm'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Initialize submodules (wifi-sdr, devourer, libusb)
+        run: |
+          git submodule update --init third_party/wifi-sdr
+          git -C third_party/wifi-sdr submodule update --init external/devourer external/libusb
+
+      - name: Build WASM bundle in Docker
+        run: ./scripts/build-wasm.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install, test, and build web app
+        working-directory: web
+        run: |
+          npm ci || npm install
+          npm test
+          npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

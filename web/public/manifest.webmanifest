@@ -1,0 +1,10 @@
+{
+  "name": "FPV Band Monitor (WebUSB)",
+  "short_name": "FPV Monitor",
+  "description": "5.8GHz FPV analog VTX spectrum & waterfall monitor for TP-LINK Archer T3U Plus (RTL8822BU) over WebUSB.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e0e12",
+  "theme_color": "#0e0e12"
+}

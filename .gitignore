@@ -1,0 +1,7 @@
+build/
+build-*/
+web/dist/
+web/public/wasm/
+.DS_Store
+node_modules/
+*.log

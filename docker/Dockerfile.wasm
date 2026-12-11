@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Reproducible WebAssembly build environment for wifi-sdr / FPV Band Monitor.
+# Matches wifi-sdr/web/build.sh requirements: emsdk 4.0.12 + MIPS16e2 binutils + ninja + xxd.
+FROM emscripten/emsdk:4.0.12
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    binutils-mipsel-linux-gnu \
+    ninja-build \
+    pkg-config \
+    xxd \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
